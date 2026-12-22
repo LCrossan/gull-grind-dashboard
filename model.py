@@ -10,8 +10,11 @@ def read(name):
 
 
 def forecast(summer_change=0):
-    history = read("daily_sales")
-    future = read("calendar_2026")
+    return predict(read("daily_sales"), read("calendar_2026"), summer_change)
+
+
+def predict(history, future, summer_change=0, method="adaptive"):
+    last = history.date.dt.year.max()
     # One regional observation per date avoids overweighting days with more stores.
     weather = history.drop_duplicates("date")
     normal = weather.groupby(weather.date.dt.strftime("%m-%d")).temp_high_c.mean()
@@ -23,14 +26,23 @@ def forecast(summer_change=0):
     for store, days in future[future.open == 1].groupby("store_name"):
         past = history[(history.store_name == store) & (history.open == 1)]
         past = past.dropna(subset=["temp_high_c", "total_sales"])
-        # Build matching indicator columns. Hold the annual level at 2025.
+        if method == "adaptive":
+            past = past[past.date.dt.year >= last - 1]
+        # Share tourist seasonality for the newer Falls store.
+        use_peer = method == "adaptive" and days.store_id.iloc[0] == "S05" and past.date.dt.month.nunique() < 12
+        if use_peer:
+            peer = history[(history.store_id == "S03") & (history.open == 1)]
+            past = pd.concat([past, peer.dropna(subset=["temp_high_c", "total_sales"])])
+        # Build matching indicator columns. Hold the annual level at the last observed year.
         both = pd.concat([past, days], ignore_index=True)
         temp = both.temp_high_c
         features = pd.DataFrame(dict(
             month=both.date.dt.month, weekday=both.date.dt.weekday,
-            year=both.date.dt.year.clip(upper=2025), holiday=both.holiday,
+            year=both.date.dt.year.clip(upper=last), holiday=both.holiday,
             festival=both.event, session=both.brock_session))
         x = pd.get_dummies(features, columns=list(features), dtype=float)
+        if use_peer:
+            x["Falls"] = (both.store_id == "S05").astype(float) * 5
         x["promo"] = both.promo
         x["temperature"] = temp / 10
         x["warmth"] = (temp - 15).clip(lower=0) / 10
@@ -58,6 +70,10 @@ def forecast(summer_change=0):
             estimate += prediction * days.date.dt.month.map(mix[condition]).to_numpy()
             plan[condition] = 0
         price = np.where(days.date >= "2026-04-01", 1.03, 1)
+        if method == "adaptive":
+            traffic = past.groupby(past.date.dt.year).customers.mean()
+            if len(traffic) >= 2 and days.store_id.iloc[0] != "S05":
+                estimate *= np.clip(traffic.iloc[-1] / traffic.iloc[-2], .95, 1.05)
         future.loc[days.index, "forecast_total_sales"] = (estimate * correction * price).round(2)
     return future, pd.DataFrame(scores)
 

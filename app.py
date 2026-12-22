@@ -53,7 +53,11 @@ def planner():
     selected = plan[plan.store_name.isin(chosen)]
     total = selected.forecast_total_sales.sum()
     normal = base[base.store_name.isin(chosen)].forecast_total_sales.sum()
-    st.metric("Selected stores · 2026 sales", f"${total:,.0f}", f"${total-normal:,.0f} vs typical")
+    recorded = history.loc[history.store_name.isin(chosen) & (history.date.dt.year == 2025), "total_sales"].sum()
+    left, middle, right = st.columns(3)
+    left.metric("2025 recorded", f"${recorded:,.0f}")
+    right.metric("Change vs 2025", f"{total / recorded - 1:+.1%}")
+    middle.metric("Selected stores · 2026 sales", f"${total:,.0f}", f"${total-normal:,.0f} vs typical")
     interval = st.radio("Compare totals", ["Monthly", "Weekly"], horizontal=True)
     old = history[history.store_name.isin(chosen) & (history.date.dt.year == 2025)]
     rows = []
@@ -76,7 +80,7 @@ def planner():
     st.subheader("How well does the model fit?")
     st.dataframe(scores[scores.Store.isin(chosen)], hide_index=True)
     st.write("An R² of 0.90 means the model explains 90% of historical daily sales variation on the open days used for fitting. Future error can differ.")
-    st.write("Each shop has its own regression for calendar patterns, promotions and weather. We hold the underlying annual level at 2025 and multiply by 1.03 once from April 1, assuming unchanged purchasing behaviour. Closed days earn zero.")
+    st.write("Each shop has its own regression for calendar patterns, promotions and weather. We adjust the 2025 level for customer traffic growth capped at ±5% (flat for Niagara Falls), then multiply by 1.03 once from April 1, assuming unchanged purchasing behaviour. Closed days earn zero.")
 
 
 if page == "About the data":
@@ -126,7 +130,7 @@ if page == "Overview":
         col.metric(titles[i], value, delta)
     st.caption("Changes compare available records with the same dates one year earlier. Missing or zero baselines have no percentage. Store openings can affect comparisons.")
     st.subheader("Niagara locations")
-    st.map(stores[stores.store_name.isin(current.store_name)], latitude="latitude", longitude="longitude")
+    st.map(stores[stores.store_name.isin(current.store_name)], latitude="latitude", longitude="longitude", zoom=9)
     st.caption("Each marker shows a selected location with records during the period.")
     summary = current.groupby("store_name")[["total_sales", "customers"]].sum(min_count=1)
     summary["Prior sales (CAD)"] = previous.groupby("store_name").total_sales.sum(min_count=1)
