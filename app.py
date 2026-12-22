@@ -165,7 +165,8 @@ elif page == "Patterns":
           "Taller bars indicate higher averages. Rare events may represent only a few dates.",
           barmode="group", category_orders={"Weekday":week, "Month":pd.date_range("2025-01-01",periods=12,freq="MS").month_name().tolist()})
 
-# Examine the relationship between weather conditions and store performanceelif page == "Weather":
+# Examine the relationship between weather conditions and store performance
+elif page == "Weather":
     chart(opened.dropna(subset=["temp_high_c"]), px.scatter, "temp_high_c", field,
           "Temperature and demand", "Daily high (°C)", unit, "Each dot represents one open store-day. Look for a slope within each colour.", opacity=0.45)
     opened["Conditions"] = opened.weather.map({"rain":"Rain","sunny":"Dry","cloudy":"Dry","snow":"Snow"})
