@@ -1,0 +1,5 @@
+{
+    "terminal.integrated.env.linux": {
+        "PATH": "${env:HOME}/.local/lib/python3.14/site-packages/bin:${env:PATH}"
+    }
+}
