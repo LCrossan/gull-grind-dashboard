@@ -29,17 +29,17 @@ Select one or more stores in the sidebar. History defaults to 2025. Pick two dat
 
 ## Forecast method and model fit
 
-Using 2024–25 open days, each store gets a separate ridge regression on the logarithm of open-day sales. This allows a warm day or a class day to matter differently at the waterfront and on campus. Month, weekday, year, holiday, festival, academic session and weather type have indicator columns. Other inputs are promotions, temperature and extra degrees above 15°C. Ridge shrinks uncertain effects, especially for rare events.
+Using 2024–25 open days, each store gets a separate ordinary least squares (OLS) regression on the logarithm of open-day sales. This allows a warm day or a class day to matter differently at the waterfront and on campus. Month, weekday, year, holiday, festival, academic session and weather type have indicator columns. Other inputs are promotions, temperature and extra degrees above 15°C. Unseen categories use the most frequent training category.
 
 The model converts predictions back to dollars and scales them so their training average matches recorded sales. Daily sales R² measures the fraction of historical variation explained on training days.
 
 | Store | Training days | R² |
 |---|---:|---:|
-| Downtown | 724 | 0.794 |
-| Port Dalhousie | 425 | 0.935 |
-| Niagara-on-the-Lake | 726 | 0.931 |
-| Brock | 488 | 0.925 |
-| Niagara Falls | 589 | 0.942 |
+| Downtown | 724 | 0.797 |
+| Port Dalhousie | 425 | 0.941 |
+| Niagara-on-the-Lake | 726 | 0.933 |
+| Brock | 488 | 0.930 |
+| Niagara Falls | 589 | 0.947 |
 
 These scores describe historical fit. Weekly forecast error requires actual 2026 sales. Niagara Falls has a shorter track record starting May 17, 2024.
 
@@ -57,9 +57,9 @@ I used OpenAI ChatGPT (GPT-6, Codex) to interpret the brief, inspect the course 
 
 ## Historical checks
 
-Run `python backtest.py` to compare the original regression with the revised model. Each test trains on earlier years, uses known calendar fields and typical weather and excludes weeks with missing sales or zero revenue. No 2026 price adjustment applies to earlier tests. Error is the mean absolute percentage difference across Monday–Sunday store totals, including partial boundary weeks.
+Run `python backtest.py` to compare an all-history OLS baseline without traffic growth or peer information with the revised OLS model. Each test trains on earlier years, uses known calendar fields and typical weather and excludes weeks with missing sales or zero revenue. No 2026 price adjustment applies to earlier tests. Error is the mean absolute percentage difference across Monday–Sunday store totals, including partial boundary weeks.
 
-- 2024, 187 store-weeks, excluding Niagara Falls because it had no prior history. Error fell from 10.29% to 9.43%.
-- 2025, 238 store-weeks. Error fell from 12.00% to 9.35%. For this test only, Falls lacked a full seasonal cycle, so the revised model shared Niagara-on-the-Lake patterns with a separate Falls sales level. The 2026 forecast uses Falls' own full seasonal history.
+- 2024, 187 store-weeks, excluding Niagara Falls because it had no prior history. Error fell from 10.35% to 9.41%.
+- 2025, 238 store-weeks. Error fell from 18.12% to 9.48%. For this test only, Falls lacked a full seasonal cycle, so the revised model shared Niagara-on-the-Lake patterns with a separate Falls sales level. The 2026 forecast uses Falls' own full seasonal history.
 
 These comparisons informed model selection and cannot guarantee future accuracy.

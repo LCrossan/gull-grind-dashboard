@@ -1,7 +1,7 @@
 """Run python model.py from the project root to regenerate the baseline."""
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
+import statsmodels.formula.api as sm
 
 
 def read(name):
@@ -33,42 +33,42 @@ def predict(history, future, summer_change=0, method="adaptive"):
         if use_peer:
             peer = history[(history.store_id == "S03") & (history.open == 1)]
             past = pd.concat([past, peer.dropna(subset=["temp_high_c", "total_sales"])])
-        # Build matching indicator columns. Hold the annual level at the last observed year.
-        both = pd.concat([past, days], ignore_index=True)
-        temp = both.temp_high_c
-        features = pd.DataFrame(dict(
-            month=both.date.dt.month, weekday=both.date.dt.weekday,
-            year=both.date.dt.year.clip(upper=last), holiday=both.holiday,
-            festival=both.event, session=both.brock_session))
-        x = pd.get_dummies(features, columns=list(features), dtype=float)
+        # Create the same calendar and temperature inputs for training and prediction.
+        past = past.copy()
+        plan = days.copy()
+        for frame in [past, plan]:
+            frame["month"] = frame.date.dt.month
+            frame["weekday"] = frame.date.dt.weekday
+            frame["year"] = frame.date.dt.year.clip(upper=last)
+            frame["warmth"] = (frame.temp_high_c - 15).clip(lower=0)
+
+        # C() gives each category its own effect. Use a familiar category for unseen labels.
+        for column in ["month", "weekday", "holiday", "event", "brock_session"]:
+            unseen = ~plan[column].isin(past[column])
+            plan.loc[unseen, column] = past[column].mode().iloc[0]
+
+        formula = ("np.log(total_sales) ~ temp_high_c + warmth + promo + C(month)"
+                   " + C(weekday) + C(year) + C(holiday) + C(event)"
+                   " + C(brock_session) + C(weather)")
         if use_peer:
-            x["Falls"] = (both.store_id == "S05").astype(float) * 5
-        x["promo"] = both.promo
-        x["temperature"] = temp / 10
-        x["warmth"] = (temp - 15).clip(lower=0) / 10
-        for condition in mix.columns:
-            x[condition] = (both.weather == condition).astype(float)
-        # A small ridge penalty stabilizes estimates for rare holidays.
-        n = len(past)
-        train = x.iloc[:n]
-        y = np.log(past.total_sales.to_numpy())
-        model = sm.OLS(y, sm.add_constant(train, has_constant="add"))
-        penalty = np.full(x.shape[1] + 1, 3 / n)
-        penalty[0] = 0
-        weights = model.fit_regularized(alpha=penalty, L1_wt=0).params
-        fitted = np.exp(model.predict(weights))
+            formula += " + C(store_id)"
+        model = sm.ols(formula, data=past).fit()
+
+        # Convert log sales back to dollars and match the observed average.
+        fitted = np.exp(model.fittedvalues)
         correction = past.total_sales.mean() / fitted.mean()
         error = past.total_sales - fitted * correction
         r2 = 1 - (error**2).sum() / ((past.total_sales - past.total_sales.mean())**2).sum()
-        scores.append({"Store": store, "Training days": n, "Sales R²": round(r2, 3)})
-        # Average dollar predictions across the historical monthly weather mix.
-        plan = x.iloc[n:].copy()
-        estimate = np.zeros(len(days))
+        scores.append({"Store": store, "Training days": len(past), "Sales R²": round(r2, 3)})
+
+        # Weight each weather scenario by its historical share of that month.
+        estimate = pd.Series(0.0, index=plan.index)
         for condition in mix.columns:
-            plan[condition] = 1
-            prediction = np.exp(weights[0] + plan.to_numpy() @ weights[1:])
-            estimate += prediction * days.date.dt.month.map(mix[condition]).to_numpy()
-            plan[condition] = 0
+            plan["weather"] = condition if condition in past.weather.values else past.weather.mode().iloc[0]
+            prediction = np.exp(model.predict(plan))
+            estimate += prediction * plan.month.map(mix[condition])
+
+        # Apply the planned price increase once. Cap traffic growth at +/-5%.
         price = np.where(days.date >= "2026-04-01", 1.03, 1)
         if method == "adaptive":
             traffic = past.groupby(past.date.dt.year).customers.mean()
